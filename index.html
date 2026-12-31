@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Franchise Fantasy</title>
+<style>
+body{font-family:system-ui;margin:0 auto;max-width:560px;padding:16px;background:#0f1720;color:#eef}
+input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #456;background:#1b2836;color:inherit;margin:3px 0;box-sizing:border-box}
+input,select{width:100%}button{background:#2563eb;border:0;cursor:pointer}
+.row{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #234;padding:6px 0;gap:8px}
+code{word-break:break-all}#err{color:#f87171}
+</style>
+<h1>Franchise Fantasy</h1><div id="err" role="alert"></div><div id="app"></div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let me=null; try{me=JSON.parse(localStorage.getItem('ff'))}catch{}
+let S, shown='';
+async function call(a,extra={}){
+  const r=await fetch('/api/'+a,{method:'POST',body:JSON.stringify({...me,...extra})}), j=await r.json();
+  $('err').textContent=j.error||''; if(j.error) throw j.error; return j;
+}
+function home(){
+  $('app').innerHTML=`<input id="team" placeholder="Your team name"><button id="new">Create league</button>
+  <h3>Or join</h3><input id="code" placeholder="League code"><button id="join">Join league</button>`;
+  const go=async(a,x)=>{me=null;me=await call(a,x);try{localStorage.setItem('ff',JSON.stringify(me))}catch{}load()};
+  $('new').onclick=()=>go('create',{team:$('team').value});
+  $('join').onclick=()=>go('join',{team:$('team').value,code:$('code').value.trim()});
+}
+const row=(a,b='')=>`<div class="row"><span>${a}</span><span>${b}</span></div>`;
+const who=p=>`${esc(p.name)} <small>${p.pos} ${esc(S.nfl[p.team]||'FA')} ${p.ovr}</small>`;
+function draw(){
+  const typed=$('q')?.value||'', typing=document.activeElement?.id==='q';
+  let h=`<p>League code: <b>${esc(me.code)}</b><br><small>Last Madden update: ${S.updated?new Date(S.updated).toLocaleString():'none yet'}</small></p>`;
+  if(S.exportPath) h+=`<details><summary>Export link (keep private)</summary><code>${esc(location.origin+S.exportPath)}</code></details>`;
+  if(S.draft==='waiting') h+=`<h3>Teams</h3>${S.teams.map(t=>row(esc(t))).join('')}`+(S.me===0?'<button onclick="act(\'start\')">Start draft</button>':'');
+  if(S.draft==='live') h+=`<h3>${S.turn===S.me?'Your pick':'On the clock: '+esc(S.teams[S.turn])}</h3><input id="q" placeholder="Search name or position"><div id="pool"></div><h3>Your roster</h3>${S.roster.map(p=>row(who(p))).join('')}`;
+  if(S.draft==='done'){
+    h+='<h3>Your lineup</h3>'+S.slots.map((s,i)=>`<label>${s}<select data-slot="${i}"><option value="">Empty</option>${S.roster.filter(p=>p.pos===s||(s==='FLEX'&&['RB','WR','TE'].includes(p.pos))).map(p=>`<option value="${esc(p.id)}" ${S.lineup[i]===p.id?'selected':''}>${esc(p.name)} (${p.ovr})</option>`).join('')}</select></label>`).join('')+'<button onclick="saveLineup()">Save lineup</button>';
+    h+='<h3>Standings</h3>'+S.standings.map(t=>row(esc(t.name),`${t.w}-${t.l}-${t.t} · ${t.pf} pts`)).join('');
+    for(const w of [...S.weeks].reverse()) h+=`<h3>Week ${w.week}</h3>`+w.games.map(g=>row(`${esc(S.teams[g.a])} <b>${g.as}</b>`,`<b>${g.bs}</b> ${esc(S.teams[g.b])}`)).join('')+
+      `<details><summary>Your players</summary>${w.lines[S.me].map(x=>x?row(esc(x.name),x.pts):'').join('')}</details>`;
+  }
+  $('app').innerHTML=h;
+  if($('q')){$('q').value=typed;$('q').oninput=pool;pool();if(typing)$('q').focus()}
+}
+function pool(){
+  const q=$('q').value.toLowerCase();
+  $('pool').innerHTML=S.available.filter(p=>(p.name+' '+p.pos).toLowerCase().includes(q)).slice(0,30)
+    .map(p=>row(who(p),S.turn===S.me?`<button data-p="${esc(p.id)}">Draft</button>`:'')).join('');
+}
+$('app').addEventListener('click',e=>{if(e.target.dataset.p)act('pick',{player:e.target.dataset.p})});
+async function act(a,x){S=await call(a,x);shown=JSON.stringify(S);draw()}
+const saveLineup=()=>act('lineup',{lineup:[...document.querySelectorAll('[data-slot]')].map(s=>s.value||null)});
+async function load(){
+  if(!me) return home();
+  const next=await call('state');
+  // redraw only on change, and never while the person is choosing
+  if(JSON.stringify(next)!==shown && document.activeElement?.tagName!=='SELECT'){S=next;shown=JSON.stringify(S);draw()}
+}
+load(); setInterval(()=>me&&load().catch(()=>{}),5000);
+</script></html>
